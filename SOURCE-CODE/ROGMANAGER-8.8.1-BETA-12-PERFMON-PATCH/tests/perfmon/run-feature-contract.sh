@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+MAIN="$ROOT/app/src/main/java/com/kynos88/rogbattery/MainActivity.kt"
+FPS="$ROOT/app/src/main/java/com/kynos88/rogbattery/FpsRecorderService.kt"
+PERF="$ROOT/app/src/main/java/com/kynos88/rogbattery/PerfMonService.kt"
+CPU="$ROOT/app/src/main/java/com/kynos88/rogbattery/CpuFrequencyStatsReader.kt"
+DASH="$ROOT/app/src/main/java/com/kynos88/rogbattery/DeviceDashboardReader.kt"
+IPC="$ROOT/app/src/main/java/com/kynos88/rogbattery/TelemetryIpc.kt"
+DAEMON="$ROOT/app/src/main/assets/fps/fps_daemon.sh"
+MANIFEST="$ROOT/app/src/main/AndroidManifest.xml"
+pass=0; fail=0
+check() { if eval "$1"; then echo "PASS $2"; pass=$((pass+1)); else echo "FAIL $2"; fail=$((fail+1)); fi; }
+check "grep -q 'CPU FREQUENCY STATISTICS' '$MAIN'" "CPU frequency statistics is in CPU detail page"
+check "grep -q 'stats/time_in_state' '$CPU'" "CPU residency reads kernel time-in-state"
+check "grep -q 'fun resetAll' '$CPU' && grep -q 'Reset stats' '$MAIN'" "CPU frequency statistics offers guarded kernel reset"
+check "grep -q 'Show rarely used frequencies' '$MAIN'" "rare-frequency visibility option exists"
+check "! grep -q 'when (index).*0..3' '$DASH'" "CPU cluster assignment is not hardcoded to core indices"
+check "grep -q '/sys/devices/system/cpu/present' '$DASH'" "CPU topology uses device-present list"
+check "grep -q 'class PerfMonService' '$PERF'" "PerfMon is an independent service"
+check "grep -q 'ACTION_START' '$PERF' && grep -q 'ACTION_STOP' '$PERF'" "PerfMon has independent start and stop actions"
+check "grep -q 'orientation' '$PERF' && grep -q 'Gravity.TOP' '$PERF'" "PerfMon supports horizontal/vertical orientation and overlay positioning"
+check "grep -q 'MotionEvent.ACTION_MOVE' '$PERF' && grep -q 'putInt(\"x\"' '$PERF'" "PerfMon window is draggable and saves position"
+check "grep -q 'show_cpus' '$PERF' && grep -q 'show_gpu' '$PERF' && grep -q 'show_ram' '$PERF' && grep -q 'show_fps' '$PERF'" "PerfMon supports CPU GPU RAM and FPS components"
+check "grep -q 'show_frame_time' '$PERF' && grep -q 'show_cpu_temp' '$PERF'" "existing HUD metrics are integrated into PerfMon"
+check "grep -q 'PERFMON FLOATING WINDOW SETTINGS' '$MAIN'" "PerfMon configuration is nested under Overlay Settings"
+check "grep -q 'perfmon.heartbeat' '$DAEMON' && grep -q 'perfmon' '$IPC'" "PerfMon has an independent telemetry lease"
+check "grep -q 'android:name=\".PerfMonService\"' '$MANIFEST'" "PerfMon foreground service is registered"
+check "grep -q 'ACTION_RECORD' '$FPS' && grep -q 'requestStartRecording' '$FPS' && grep -q 'requestStopRecording' '$FPS'" "FPS Record backend remains independent"
+check "grep -q 'FpsSession' '$FPS' && grep -q 'FpsHistory.insertFirst' '$FPS'" "FPS recording and history persistence remain intact"
+echo "PERFMON FEATURE CONTRACT: PASS=$pass FAIL=$fail"
+[ "$fail" -eq 0 ]
